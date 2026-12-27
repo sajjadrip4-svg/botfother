@@ -1,0 +1,50 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>کنترل ربات ایران گرام</title>
+<style>:root{color-scheme:dark}body{margin:0;background:#0b0b14;color:#eee;font:15px/1.8 system-ui;padding:16px;max-width:640px;margin:auto}input,textarea,button{box-sizing:border-box;width:100%;font:inherit;border-radius:12px;border:1px solid #fff3;background:#171726;color:#eee;padding:10px;margin:5px 0}button{background:#6d28d9;border:0;cursor:pointer}article{background:#171726;border-radius:14px;padding:10px;margin:10px 0;white-space:pre-wrap}small{color:#aaa}</style>
+<h2>🤖 کنترل ربات ایران گرام</h2>
+<div id="login"><input id="srv" dir="ltr" placeholder="https://irangram.xxx.workers.dev"><input id="tok" type="password" dir="ltr" placeholder="توکن ربات" autocomplete="off"><button id="go">اتصال</button></div>
+<p id="st"></p>
+<div id="app" hidden>
+<details><summary>پاسخ خودکار و دستورها</summary><small>هر خط: کلمه = پاسخ (مثلاً /start = سلام!). فقط تا وقتی این صفحه باز است کار می‌کند.</small><textarea id="rules" rows="4"></textarea><button id="cmds">ثبت دستورهای / در ربات</button></details>
+<button id="hook">خاموش کردن وب‌هوک</button><div id="list"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+let base, token, offset = 0;
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+$('srv').value = store.get('srv'); $('rules').value = store.get('rules') || '/start = سلام! خوش آمدید.';
+$('rules').oninput = () => store.set('rules', $('rules').value);
+const rules = () => $('rules').value.split('\n').map(l => { const i = l.indexOf('='); return i < 1 ? null : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }).filter(x => x && x[0] && x[1]);
+async function call(method, body) {
+  const r = await fetch(`${base}/api/bot/${encodeURIComponent(token)}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.ok) throw new Error(d.error || d.description || 'خطا ' + r.status);
+  return d.result;
+}
+const say = t => $('st').textContent = t;
+const run = fn => async e => { try { await fn(e); } catch (x) { say('⚠️ ' + x.message); } };
+function show(m) {
+  const a = document.createElement('article'), t = document.createElement('div'), i = document.createElement('input'), b = document.createElement('button');
+  t.textContent = `${m.from.name} (@${m.from.username})\n${m.text || (m.file ? '📎 ' + m.file.name : '📍')}`;
+  i.placeholder = 'پاسخ…'; b.textContent = 'ارسال';
+  b.onclick = run(async () => { if (!i.value.trim()) return; await call('sendMessage', { chat_id: m.chat.id, text: i.value, reply_to_message_id: m.message_id }); i.value = ''; say('✅ ارسال شد'); });
+  a.append(t, i, b); $('list').prepend(a);
+}
+async function poll() {
+  for (;;) {
+    try {
+      for (const u of await call('getUpdates', { offset, timeout: 15 })) {
+        offset = u.update_id + 1; show(u.message);
+        const hit = rules().find(r => (u.message.text || '').includes(r[0]));
+        if (hit) await call('sendMessage', { chat_id: u.message.chat.id, text: hit[1] });
+      }
+    } catch (x) { say('⚠️ ' + x.message); await new Promise(r => setTimeout(r, 5000)); }
+  }
+}
+$('go').onclick = run(async () => {
+  base = $('srv').value.trim().replace(/\/+$/, ''); token = $('tok').value.trim();
+  if (!base.startsWith('https://') || !token) throw new Error('آدرس https و توکن را وارد کنید');
+  const me = await call('getMe'); store.set('srv', base);
+  $('login').hidden = true; $('app').hidden = false; say(`متصل به @${me.username} — منتظر پیام…`); poll();
+});
+$('cmds').onclick = run(async () => { await call('setMyCommands', { commands: rules().filter(r => r[0].startsWith('/')).map(r => ({ command: r[0], description: r[1].slice(0, 100) })) }); say('✅ ثبت شد'); });
+$('hook').onclick = run(async () => { await call('deleteWebhook'); say('✅ وب‌هوک خاموش شد'); });
+</script>
